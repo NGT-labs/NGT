@@ -237,10 +237,13 @@ Supported Programming Languages
 
 Benchmark Results
 -----------------
-The following results are for NGT v2.8.0 and were measured on [Sakura Cloud](https://cloud.sakura.ad.jp/), provided by [SAKURA internet Inc.](https://www.sakura.ad.jp/corporate/en/), using an Intel(R) Xeon(R) Gold 6230R.
+The following results are for NGT v2.8.0 running on [Sakura Cloud](https://cloud.sakura.ad.jp/), provided by [SAKURA internet Inc.](https://www.sakura.ad.jp/corporate/en/), using an Intel(R) Xeon(R) Gold 6230R @ 2.10 GHz. Further details are available in this [article](https://medium.com/@masajiro.iwasaki/ann-benchmarks-results-from-a-two-stage-evaluation-e224d69ce225?sharedUserId=masajiro.iwasaki).
+
+#### glove-100-angular-100k
+<img src="./assets/images/glove-100-angular-100k.png?raw=true" width="600">
 
 #### glove-100-angular
-<img src="./tests/ann-benchmarks-results/glove-100-angular.png?raw=true" width="600">
+<img src="./assets/images/glove-100-angular.png?raw=true" width="600">
 
 License
 -------

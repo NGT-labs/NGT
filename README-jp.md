@@ -240,7 +240,7 @@ QBG (Quantized blob graph-based method)
 以下の結果は NGT v2.8.0 のベンチマーク結果であり、[さくらインターネット株式会社](https://www.sakura.ad.jp/corporate/)が提供する [さくらのクラウド](https://cloud.sakura.ad.jp/) 環境上の Intel(R) Xeon(R) Gold 6230R を用いて測定しています。
 
 #### glove-100-angular
-<img src="./tests/ann-benchmarks-results/glove-100-angular.png?raw=true" width="600">
+<img src="./assets/images/glove-100-angular.png?raw=true" width="600">
 
 
 ライセンス
