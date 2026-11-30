@@ -17,6 +17,10 @@
 
 #pragma once
 
+#ifdef NGT_FLAT_OBJECT_REPOSITORY
+#include "ObjectRepositoryFlat.h"
+#endif
+
 namespace NGT {
 #ifdef NGT_SHARED_MEMORY_ALLOCATOR
 class ObjectRepository : public PersistentRepository<PersistentObject> {
@@ -27,6 +31,10 @@ class ObjectRepository : public PersistentRepository<PersistentObject> {
     file.append("po");
     Parent::open(file, sharedMemorySize);
   }
+#elif defined(NGT_FLAT_OBJECT_REPOSITORY)
+class ObjectRepository : public FlatObjectRepository {
+ public:
+  typedef FlatObjectRepository Parent;
 #else
 class ObjectRepository : public Repository<Object> {
  public:
@@ -478,8 +486,18 @@ class ObjectRepository : public Repository<Object> {
 #endif
 
   void setLength(size_t l) { byteSize = l; }
-  void setPaddedLength(size_t l) { paddedByteSize = l; }
-  void setSparse() { sparse = true; }
+  void setPaddedLength(size_t l) {
+    paddedByteSize = l;
+#ifdef NGT_FLAT_OBJECT_REPOSITORY
+    setFlatDataSize(l);
+#endif
+  }
+  void setSparse() {
+    sparse = true;
+#ifdef NGT_FLAT_OBJECT_REPOSITORY
+    disableFlat("sparse object space is not supported.");
+#endif
+  }
   void setInnerProduct() { innerProduct = true; }
   size_t getByteSize() { return byteSize; }
   size_t getPaddedByteSize() { return paddedByteSize; }

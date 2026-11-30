@@ -1835,7 +1835,9 @@ class GraphAndTreeIndex : public GraphIndex, public DVPTree {
 
   void create() {}
 
-#ifdef NGT_SHARED_MEMORY_ALLOCATOR
+#if defined(NGT_SHARED_MEMORY_ALLOCATOR) || defined(NGT_FLAT_OBJECT_REPOSITORY)
+  // The flat repository fixes the object address to its ID, therefore the
+  // object alignment which reorders the repository pointers cannot be done.
   void alignObjects() {}
 #else
   void alignObjects() {
@@ -1938,7 +1940,7 @@ class GraphAndTreeIndex : public GraphIndex, public DVPTree {
       object[id] = tmpPtr;
     }
   }
-#endif // NGT_SHARED_MEMORY_ALLOCATOR
+#endif // NGT_SHARED_MEMORY_ALLOCATOR or NGT_FLAT_OBJECT_REPOSITORY
 
   void load(const std::string &ifile) {
     GraphIndex::load(ifile);

@@ -444,12 +444,16 @@ void NeighborhoodGraph::setupDistances(NGT::SearchContainer &sc, ObjectDistances
 #ifndef NGT_PREFETCH_DISABLED
   const size_t prefetchSize   = objectSpace->getPrefetchSize();
   const size_t prefetchOffset = objectSpace->getPrefetchOffset();
-#if !defined(NGT_SHARED_MEMORY_ALLOCATOR)
+#if !defined(NGT_SHARED_MEMORY_ALLOCATOR) && !defined(NGT_FLAT_OBJECT_REPOSITORY)
   PersistentObject **objects = objectRepository.getPtr();
 #endif
   size_t poft = prefetchOffset < seedSize ? prefetchOffset : seedSize;
   for (size_t i = 0; i < poft; i++) {
-#if defined(NGT_SHARED_MEMORY_ALLOCATOR)
+#if defined(NGT_FLAT_OBJECT_REPOSITORY)
+    // Prefetch the object data, not the slot header (see searchReadOnlyGraphImpl).
+    MemoryCache::prefetch(reinterpret_cast<unsigned char *>(objectRepository.getData(seeds[i].id)),
+                          prefetchSize);
+#elif defined(NGT_SHARED_MEMORY_ALLOCATOR)
     MemoryCache::prefetch(reinterpret_cast<unsigned char *>(objectRepository.get(seeds[i].id)), prefetchSize);
 #else
     MemoryCache::prefetch(reinterpret_cast<unsigned char *>(objects[seeds[i].id]), prefetchSize);
@@ -467,7 +471,11 @@ void NeighborhoodGraph::setupDistances(NGT::SearchContainer &sc, ObjectDistances
     }
 #ifndef NGT_PREFETCH_DISABLED
     if (i + prefetchOffset < seedSize) {
-#if defined(NGT_SHARED_MEMORY_ALLOCATOR)
+#if defined(NGT_FLAT_OBJECT_REPOSITORY)
+      MemoryCache::prefetch(
+          reinterpret_cast<unsigned char *>(objectRepository.getData(seeds[i + prefetchOffset].id)),
+          prefetchSize);
+#elif defined(NGT_SHARED_MEMORY_ALLOCATOR)
       MemoryCache::prefetch(
           reinterpret_cast<unsigned char *>(objectRepository.get(seeds[i + prefetchOffset].id)),
           prefetchSize);
@@ -477,7 +485,7 @@ void NeighborhoodGraph::setupDistances(NGT::SearchContainer &sc, ObjectDistances
 #endif
     }
 #endif
-#if defined(NGT_SHARED_MEMORY_ALLOCATOR)
+#if defined(NGT_SHARED_MEMORY_ALLOCATOR) || defined(NGT_FLAT_OBJECT_REPOSITORY)
     seeds[i].distance = comp(sc.object, *objectRepository.get(seeds[i].id));
 #else
     seeds[i].distance = comp(sc.object, *objects[seeds[i].id]);
@@ -497,12 +505,16 @@ void NeighborhoodGraph::setupDistances(NGT::SearchContainer &sc, ObjectDistances
 #ifndef NGT_PREFETCH_DISABLED
   const size_t prefetchSize   = objectSpace->getPrefetchSize();
   const size_t prefetchOffset = objectSpace->getPrefetchOffset();
-#if !defined(NGT_SHARED_MEMORY_ALLOCATOR)
+#if !defined(NGT_SHARED_MEMORY_ALLOCATOR) && !defined(NGT_FLAT_OBJECT_REPOSITORY)
   PersistentObject **objects = objectRepository.getPtr();
 #endif
   size_t poft = prefetchOffset < seedSize ? prefetchOffset : seedSize;
   for (size_t i = 0; i < poft; i++) {
-#if defined(NGT_SHARED_MEMORY_ALLOCATOR)
+#if defined(NGT_FLAT_OBJECT_REPOSITORY)
+    // Prefetch the object data, not the slot header (see searchReadOnlyGraphImpl).
+    MemoryCache::prefetch(reinterpret_cast<unsigned char *>(objectRepository.getData(seeds[i].id)),
+                          prefetchSize);
+#elif defined(NGT_SHARED_MEMORY_ALLOCATOR)
     MemoryCache::prefetch(reinterpret_cast<unsigned char *>(objectRepository.get(seeds[i].id)), prefetchSize);
 #else
     MemoryCache::prefetch(reinterpret_cast<unsigned char *>(objects[seeds[i].id]), prefetchSize);
@@ -520,7 +532,11 @@ void NeighborhoodGraph::setupDistances(NGT::SearchContainer &sc, ObjectDistances
     }
 #ifndef NGT_PREFETCH_DISABLED
     if (i + prefetchOffset < seedSize) {
-#if defined(NGT_SHARED_MEMORY_ALLOCATOR)
+#if defined(NGT_FLAT_OBJECT_REPOSITORY)
+      MemoryCache::prefetch(
+          reinterpret_cast<unsigned char *>(objectRepository.getData(seeds[i + prefetchOffset].id)),
+          prefetchSize);
+#elif defined(NGT_SHARED_MEMORY_ALLOCATOR)
       MemoryCache::prefetch(
           reinterpret_cast<unsigned char *>(objectRepository.get(seeds[i + prefetchOffset].id)),
           prefetchSize);
@@ -533,6 +549,10 @@ void NeighborhoodGraph::setupDistances(NGT::SearchContainer &sc, ObjectDistances
 #if defined(NGT_SHARED_MEMORY_ALLOCATOR)
     seeds[i].distance = comparator(static_cast<void *>(&sc.object[0]),
                                    static_cast<void *>(objectRepository.get(seeds[i].id)), dimension);
+#elif defined(NGT_FLAT_OBJECT_REPOSITORY)
+    // The flat repository get returns the header of the object, therefore the
+    // data is accessed through the header as the legacy implementation does.
+    seeds[i].distance = comparator(&sc.object[0], &(*objectRepository.get(seeds[i].id))[0], dimension);
 #else
     seeds[i].distance = comparator(&sc.object[0], &(*objects[seeds[i].id])[0], dimension);
 #endif
@@ -812,6 +832,16 @@ void NeighborhoodGraph::searchReadOnlyGraphImpl(NGT::SearchContainer &sc, Object
   ObjectDistance target;
   const size_t prefetchSize   = objectSpace->getPrefetchSize();
   const size_t prefetchOffset = objectSpace->getPrefetchOffset();
+#if defined(NGT_FLAT_OBJECT_REPOSITORY)
+  // This must be hoisted out of the search loop. getObjectRepository()
+  // dispatches through the virtual ObjectSpace::getRepository(), and calling
+  // it per prefetch edge adds a virtual call to the hot path.
+  ObjectRepository &objectRepository = getObjectRepository();
+  // The query address is loop invariant, while &sc.object[0] dispatches
+  // through the virtual BaseObject::operator[] on every comparison. Take
+  // the address once through the non-virtual Object::getPointer().
+  void *queryObject = sc.object.getPointer();
+#endif
   while (!unchecked.empty()) {
     target = unchecked.top();
     unchecked.pop();
@@ -832,7 +862,15 @@ void NeighborhoodGraph::searchReadOnlyGraphImpl(NGT::SearchContainer &sc, Object
         distanceChecked.insert((*(neighborptr)).first);
         nsPtrs[nsPtrsSize] = neighborptr;
         if (nsPtrsSize < prefetchOffset) {
+#if defined(NGT_FLAT_OBJECT_REPOSITORY)
+          // The flat object header is at the end of the slot, therefore
+          // prefetching from it warms the next slot instead of the object
+          // data. The data address is computed directly from the ID.
+          unsigned char *ptr =
+              reinterpret_cast<unsigned char *>(objectRepository.getData((*(neighborptr)).first));
+#else
           unsigned char *ptr = reinterpret_cast<unsigned char *>((*(neighborptr)).second);
+#endif
           MemoryCache::prefetch(ptr, prefetchSize);
         }
         nsPtrsSize++;
@@ -841,16 +879,29 @@ void NeighborhoodGraph::searchReadOnlyGraphImpl(NGT::SearchContainer &sc, Object
     for (size_t idx = 0; idx < nsPtrsSize; idx++) {
       neighborptr = nsPtrs[idx];
       if (idx + prefetchOffset < nsPtrsSize) {
+#if defined(NGT_FLAT_OBJECT_REPOSITORY)
+        unsigned char *ptr = reinterpret_cast<unsigned char *>(
+            objectRepository.getData((*(nsPtrs[idx + prefetchOffset])).first));
+#else
         unsigned char *ptr = reinterpret_cast<unsigned char *>((*(nsPtrs[idx + prefetchOffset])).second);
+#endif
         MemoryCache::prefetch(ptr, prefetchSize);
       }
 
 #ifdef NGT_DISTANCE_COMPUTATION_COUNT
       sc.distanceComputationCount++;
 #endif
+#if defined(NGT_FLAT_OBJECT_REPOSITORY)
+      // The flat object data address is computable from the ID. The header
+      // stores exactly this address, therefore passing it directly skips the
+      // header load from the distance computation path.
+      Distance distance =
+          COMPARATOR::compare(queryObject, objectRepository.getData(neighborptr->first), dimension);
+#else
       Distance distance =
           COMPARATOR::compare((void *)&sc.object[0],
                               (void *)&(*static_cast<PersistentObject *>(neighborptr->second))[0], dimension);
+#endif
       if (distance <= explorationRadius) {
         result.set(neighborptr->first, distance);
         unchecked.push(result);
@@ -1273,7 +1324,15 @@ void NeighborhoodGraph::search(NGT::SearchContainer &sc, ObjectDistances &seeds)
         if (objectRepository.isEmpty((*(neighborptr + i)).id)) {
           continue;
         }
+#ifdef NGT_FLAT_OBJECT_REPOSITORY
+        // The flat object header is at the end of the slot, therefore
+        // prefetching from it warms the following slot instead of the object
+        // data. The data address is computed directly from the ID.
+        unsigned char *ptr =
+            reinterpret_cast<unsigned char *>(objectRepository.getData((*(neighborptr + i)).id));
+#else
         unsigned char *ptr = reinterpret_cast<unsigned char *>(objectRepository.get((*(neighborptr + i)).id));
+#endif
         MemoryCache::prefetch(ptr, prefetchSize);
       }
     }
@@ -1287,8 +1346,13 @@ void NeighborhoodGraph::search(NGT::SearchContainer &sc, ObjectDistances &seeds)
         if (objectRepository.isEmpty((*(neighborptr + prefetchOffset)).id)) {
           continue;
         }
+#ifdef NGT_FLAT_OBJECT_REPOSITORY
+        unsigned char *ptr =
+            reinterpret_cast<unsigned char *>(objectRepository.getData((*(neighborptr + prefetchOffset)).id));
+#else
         unsigned char *ptr =
             reinterpret_cast<unsigned char *>(objectRepository.get((*(neighborptr + prefetchOffset)).id));
+#endif
         MemoryCache::prefetch(ptr, prefetchSize);
       }
       sc.visitCount++;
@@ -1441,7 +1505,15 @@ void NeighborhoodGraph::searchWithTrace(NGT::SearchContainer &sc, ObjectDistance
     for (size_t i = 0; i < poft; i++) {
       if (!distanceChecked[(*(neighborptr + i)).id]) {
         if (objectRepository.isEmpty((*(neighborptr + i)).id)) continue;
+#ifdef NGT_FLAT_OBJECT_REPOSITORY
+        // The flat object header is at the end of the slot, therefore
+        // prefetching from it warms the following slot instead of the object
+        // data. The data address is computed directly from the ID.
+        unsigned char *ptr =
+            reinterpret_cast<unsigned char *>(objectRepository.getData((*(neighborptr + i)).id));
+#else
         unsigned char *ptr = reinterpret_cast<unsigned char *>(objectRepository.get((*(neighborptr + i)).id));
+#endif
         MemoryCache::prefetch(ptr, prefetchSize);
       }
     }
@@ -1450,8 +1522,13 @@ void NeighborhoodGraph::searchWithTrace(NGT::SearchContainer &sc, ObjectDistance
       if ((neighborptr + prefetchOffset < neighborendptr) &&
           !distanceChecked[(*(neighborptr + prefetchOffset)).id]) {
         if (objectRepository.isEmpty((*(neighborptr + prefetchOffset)).id)) continue;
+#ifdef NGT_FLAT_OBJECT_REPOSITORY
+        unsigned char *ptr =
+            reinterpret_cast<unsigned char *>(objectRepository.getData((*(neighborptr + prefetchOffset)).id));
+#else
         unsigned char *ptr =
             reinterpret_cast<unsigned char *>(objectRepository.get((*(neighborptr + prefetchOffset)).id));
+#endif
         MemoryCache::prefetch(ptr, prefetchSize);
       }
       sc.visitCount++;
