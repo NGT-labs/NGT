@@ -395,7 +395,19 @@ class ObjectSpace {
       prefetchOffset = offset;
     }
     if (prefetchOffset <= 0) {
+#if defined(NGT_FLAT_OBJECT_REPOSITORY)
+      // The flat object repository derives the object address from the ID by
+      // a single arithmetic operation, therefore the search loop consumes
+      // prefetched data faster than the legacy pointer chain and needs a
+      // deeper read-ahead to cover the memory latency. Read ahead about 1.1KB
+      // worth of objects, bounded since edge lists are short.
+      prefetchOffset = floor(1100.0 / (static_cast<float>(getPaddedDimension()) + 30.0) + 1.0);
+      if (prefetchOffset > 10) {
+        prefetchOffset = 10;
+      }
+#else
       prefetchOffset = floor(300.0 / (static_cast<float>(getPaddedDimension()) + 30.0) + 1.0);
+#endif
     }
     return prefetchOffset;
   }

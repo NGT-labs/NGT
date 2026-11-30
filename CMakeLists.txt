@@ -37,6 +37,39 @@ if(${NGT_SHARED_MEMORY_ALLOCATOR})
     set(NGT_QBG_DISABLED TRUE)
 endif(${NGT_SHARED_MEMORY_ALLOCATOR})
 
+# The flat object repository is enabled by default. Pass
+# -DNGT_FLAT_OBJECT_REPOSITORY=OFF to keep the legacy pointer array.
+option(NGT_FLAT_OBJECT_REPOSITORY "Use the flat object repository instead of the pointer array" ON)
+
+# The flat object repository keeps objects in a process-local mapped region,
+# therefore it is incompatible with the shared memory allocator, which manages
+# persistent objects in its own mapped file. Disable the flat repository when
+# the shared memory allocator is enabled.
+if(${NGT_SHARED_MEMORY_ALLOCATOR})
+    if(${NGT_FLAT_OBJECT_REPOSITORY})
+        message(STATUS "NGT_FLAT_OBJECT_REPOSITORY is disabled because NGT_SHARED_MEMORY_ALLOCATOR is enabled.")
+    endif()
+    set(NGT_FLAT_OBJECT_REPOSITORY FALSE)
+endif(${NGT_SHARED_MEMORY_ALLOCATOR})
+
+# The flat object repository relies on the POSIX anonymous mmap, which is not
+# available on Windows. Keep the legacy repository there.
+if(WIN32)
+    if(${NGT_FLAT_OBJECT_REPOSITORY})
+        message(STATUS "NGT_FLAT_OBJECT_REPOSITORY is disabled because the flat object repository does not support Windows.")
+    endif()
+    set(NGT_FLAT_OBJECT_REPOSITORY FALSE)
+endif(WIN32)
+
+# The flat object repository is implemented on Linux and macOS only. Keep the
+# legacy repository on the other platforms.
+if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin)$")
+    if(${NGT_FLAT_OBJECT_REPOSITORY})
+        message(STATUS "NGT_FLAT_OBJECT_REPOSITORY is disabled because the flat object repository does not support this platform.")
+    endif()
+    set(NGT_FLAT_OBJECT_REPOSITORY FALSE)
+endif()
+
 if(${UNIX})
     set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
 
