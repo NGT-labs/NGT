@@ -186,7 +186,10 @@ class FlatObjectRepository {
     if (!os.is_open()) {
       NGTThrowException("NGT::Common: Not open the specified stream yet.");
     }
-    ensure();
+    // The region is reserved only when the repository actually has objects.
+    if (size_ > 0) {
+      ensure();
+    }
     NGT::Serializer::write(os, size_);
     for (size_t idx = 0; idx < size_; idx++) {
       if (isEmpty(idx)) {
@@ -202,10 +205,15 @@ class FlatObjectRepository {
     if (!is.is_open()) {
       NGTThrowException("NGT::Common: Not open the specified stream yet.");
     }
-    ensure();
     deleteAll();
     size_t s;
     NGT::Serializer::read(is, s);
+    // The region is reserved only when the file actually contains objects, so
+    // that an empty repository (e.g., the unused refinement object repository)
+    // does not reserve the address space.
+    if (s > 0) {
+      ensure();
+    }
     if (s > capacity_) {
       rangeError("deserialize");
     }
@@ -241,7 +249,10 @@ class FlatObjectRepository {
     if (!os.is_open()) {
       NGTThrowException("NGT::Common: Not open the specified stream yet.");
     }
-    ensure();
+    // The region is reserved only when the repository actually has objects.
+    if (size_ > 0) {
+      ensure();
+    }
     os.setf(std::ios_base::fmtflags(0), std::ios_base::floatfield);
     os << std::setprecision(8);
 
@@ -262,10 +273,15 @@ class FlatObjectRepository {
     if (!is.is_open()) {
       NGTThrowException("NGT::Common: Not open the specified stream yet.");
     }
-    ensure();
     deleteAll();
     size_t s;
     NGT::Serializer::readAsText(is, s);
+    // The region is reserved only when the file actually contains objects, so
+    // that an empty repository (e.g., the unused refinement object repository)
+    // does not reserve the address space.
+    if (s > 0) {
+      ensure();
+    }
     if (s > capacity_) {
       rangeError("deserializeAsText");
     }
