@@ -10,10 +10,10 @@ int main(int argc, char **argv) {
   std::cerr << "run the following commands to prepare data for this sample program." << std::endl;
   std::cerr
       << "  curl -L -O "
-         "https://github.com/yahoojapan/NGT/raw/main/tests/datasets/ann-benchmarks/sift-128-euclidean.tsv"
+         "https://github.com/NGT-labs/NGT/raw/main/tests/datasets/ann-benchmarks/sift-128-euclidean.tsv"
       << std::endl;
   std::cerr << "  curl -L -O "
-               "https://github.com/yahoojapan/NGT/raw/main/tests/datasets/ann-benchmarks/"
+               "https://github.com/NGT-labs/NGT/raw/main/tests/datasets/ann-benchmarks/"
                "sift-128-euclidean_query.tsv"
             << std::endl;
   std::cerr << "  head -1 sift-128-euclidean_query.tsv > query.tsv" << std::endl;
