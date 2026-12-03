@@ -95,7 +95,15 @@ class FlatObjectRepository {
     return getHeader(idx);
   }
 
-  Object *getWithoutCheck(size_t idx) { return idx < size_ ? getHeader(idx) : 0; }
+  Object *getWithoutCheck(size_t idx) {
+    if (idx >= size_) {
+      return 0;
+    }
+    Object *h = getHeader(idx);
+    // A removed slot reads as null, matching the legacy Repository<Object>
+    // contract that the callers' null checks rely on.
+    return h->isEmpty() ? 0 : h;
+  }
 
   void erase(size_t idx) {
     if (isEmpty(idx)) {
