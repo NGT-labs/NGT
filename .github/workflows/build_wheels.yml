@@ -1,0 +1,338 @@
+# Builds the Python release artifacts and publishes them with an artifact
+# promotion flow (the NGT-store scheme).
+#
+# Tag push (v*): builds the sdist, one fat x86_64 wheel per CPython (the
+# base, AVX2 and AVX-512 variant wheels merged; every variant wheel bundles
+# its ngt/qbg CLI binaries and the vendored BLAS/LAPACK/OpenMP), one aarch64
+# wheel per CPython, and one macOS wheel per CPython (no CLI). Everything
+# is uploaded to TestPyPI for a rehearsal and kept as workflow artifacts.
+#
+# GitHub release: does NOT rebuild. It finds the successful tag-push run for
+# the same tag, downloads its artifacts, runs twine check, and uploads those
+# exact files to PyPI — so the published binaries are the ones that were
+# rehearsed on TestPyPI, not a fresh rebuild.
+#
+# workflow_dispatch: without a tag input, rehearses the build only (nothing
+# is published). With a tag input, rehearses the promotion path for that
+# tag (download + twine check) without uploading anything.
+#
+# Secrets (on the pypi-test / pypi environments):
+#   NGT_TESTPYPI_TOKEN  test.pypi.org API token (that account is separate
+#                       from pypi.org)
+#   NGT_PYPI_TOKEN      pypi.org API token
+# Artifact promotion requires the tag-push run's artifacts to still exist
+# (90-day default retention); if they expired, re-push the tag to rebuild.
+
+name: build_wheels
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of the tag-push run to rehearse the promotion for (e.g. v2.9.2.1)"
+        required: false
+        default: ""
+  push:
+    tags: ["v*"]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  sdist:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - name: Build the sdist
+        working-directory: python
+        run: |
+          python -m pip install build setuptools pybind11
+          python pypi/test_packaging.py
+          python -m build --sdist --outdir dist/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdist
+          path: python/dist/*.tar.gz
+
+  wheel-x86_64:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Include the free-threaded interpreter explicitly for Python 3.14.
+        python: ["311", "312", "313", "314"]
+    env:
+      CIBW_BUILD: cp${{ matrix.python }}-* ${{ matrix.python == '314' && 'cp314t-*' || '' }}
+      CIBW_ARCHS_LINUX: x86_64
+      CIBW_SKIP: "*-musllinux_*"
+      CIBW_TEST_REQUIRES: numpy
+      CIBW_TEST_COMMAND: python {project}/python/pypi/test_wheels.py
+      # A CIBW_ENVIRONMENT setting replaces the pyproject
+      # [tool.cibuildwheel.linux.environment] table entirely, so the
+      # constant part is kept here and each variant step appends
+      # NGT_SIMD_VARIANT.
+      NGT_CI_ENV: "NGT_SRC_DIR=.. NGT_STATIC_LIBRARY_PATH=libngt.a NGT_BUILD_STATIC=1 NGT_BUILD_CLI=1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the base-variant wheel
+        uses: pypa/cibuildwheel@8d2b08b68458a16aeb24b64e68a09ab1c8e82084 # v3.4.1
+        with:
+          package-dir: python
+          output-dir: wheelhouse-base
+        env:
+          CIBW_ENVIRONMENT: ${{ env.NGT_CI_ENV }} NGT_SIMD_VARIANT=base
+      - name: Build the avx2-variant wheel
+        uses: pypa/cibuildwheel@8d2b08b68458a16aeb24b64e68a09ab1c8e82084 # v3.4.1
+        with:
+          package-dir: python
+          output-dir: wheelhouse-avx2
+        env:
+          CIBW_ENVIRONMENT: ${{ env.NGT_CI_ENV }} NGT_SIMD_VARIANT=avx2
+          CIBW_TEST_COMMAND: ""
+      - name: Build the avx512-variant wheel
+        uses: pypa/cibuildwheel@8d2b08b68458a16aeb24b64e68a09ab1c8e82084 # v3.4.1
+        with:
+          package-dir: python
+          output-dir: wheelhouse-avx512
+        env:
+          CIBW_ENVIRONMENT: ${{ env.NGT_CI_ENV }} NGT_SIMD_VARIANT=avx512
+          CIBW_TEST_COMMAND: ""
+      - name: Merge the variants into the fat wheel
+        run: >
+          python python/pypi/merge_fat_wheel.py
+          wheelhouse-base wheelhouse-avx2 wheelhouse-avx512 dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheels-x86_64-cp${{ matrix.python }}
+          path: dist/*.whl
+
+  wheel-aarch64:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["311", "312", "313", "314"]
+    env:
+      CIBW_BUILD: cp${{ matrix.python }}-* ${{ matrix.python == '314' && 'cp314t-*' || '' }}
+      CIBW_ARCHS_LINUX: aarch64
+      CIBW_SKIP: "*-musllinux_*"
+      CIBW_TEST_REQUIRES: numpy
+      CIBW_TEST_COMMAND: python {project}/python/pypi/test_wheels.py
+      # See the note in the wheel-x86_64 job: CIBW_ENVIRONMENT replaces the
+      # pyproject linux environment table, so the constant part is repeated
+      # here. The aarch64 wheel must run on every ARMv8 CPU, so NGT compiles
+      # with plain -O2 (NGT_SIMD_VARIANT=single; SIMD is logically disabled
+      # on aarch64 anyway) and the wheel bundles the ngt/qbg CLI binaries.
+      CIBW_ENVIRONMENT: "NGT_SIMD_VARIANT=single NGT_SRC_DIR=.. NGT_STATIC_LIBRARY_PATH=libngt.a NGT_BUILD_STATIC=1 NGT_BUILD_CLI=1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pypa/cibuildwheel@8d2b08b68458a16aeb24b64e68a09ab1c8e82084 # v3.4.1
+        with:
+          package-dir: python
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheels-aarch64-cp${{ matrix.python }}
+          path: wheelhouse/*.whl
+
+  wheel-macos:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["311", "312", "313", "314"]
+    env:
+      CIBW_BUILD: cp${{ matrix.python }}-* ${{ matrix.python == '314' && 'cp314t-*' || '' }}
+      CIBW_TEST_REQUIRES: numpy
+      CIBW_TEST_COMMAND: python {project}/python/pypi/test_wheels.py
+      # No CIBW_ENVIRONMENT here: the [tool.cibuildwheel.macos.environment]
+      # table of pyproject.toml applies (NGT_SRC_DIR, the static library,
+      # OpenMP_ROOT, the deployment target). No CLI bundling on macOS: the
+      # wheel ships only the _ngtpy module behind the ngtpy facade, without
+      # the ngt/qbg console scripts.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pypa/cibuildwheel@8d2b08b68458a16aeb24b64e68a09ab1c8e82084 # v3.4.1
+        with:
+          package-dir: python
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheels-macos-cp${{ matrix.python }}
+          path: wheelhouse/*.whl
+
+  test-fat-wheel:
+    # End-to-end check of the merged x86_64 wheel: the facade must pick a
+    # variant on its own, the Python suite must pass against it, and the
+    # bundled CLI binaries must start with the vendored libraries.
+    needs: wheel-x86_64
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.11"
+            artifact: cp311
+          - python: "3.12"
+            artifact: cp312
+          - python: "3.13"
+            artifact: cp313
+          - python: "3.14"
+            artifact: cp314
+          - python: "3.14t"
+            artifact: cp314
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: wheels-x86_64-${{ matrix.artifact }}
+          path: dist
+      - name: Install the fat wheel
+        run: |
+          python -m pip install numpy
+          python -m pip install --no-deps --no-index --find-links dist ngt
+      - name: Run the test suite against the wheel
+        run: |
+          python python/pypi/test_wheels.py
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import ngtpy
+          from ngtpy import _cpu
+
+          for variant, supported in (("base", True), ("avx2", _cpu.has_avx2()), ("avx512", _cpu.has_avx512())):
+              if not supported:
+                  print(f"Skipping execution of {variant}: unsupported by this runner")
+                  continue
+              subprocess.run([sys.executable, "python/pypi/test_wheels.py"],
+                             env=dict(os.environ, NGT_TEST_VARIANT=variant), check=True)
+              suffix = "" if variant == "base" else "_" + variant
+              for command in ("ngt", "qbg"):
+                  binary = Path(ngtpy.__file__).parent / "bin" / (command + suffix)
+                  result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=60, check=True)
+                  assert f"Usage : {command}" in result.stderr, result.stderr
+          PY
+      - name: Smoke test the bundled CLI binaries
+        run: |
+          WORK=$(mktemp -d)
+          awk 'BEGIN{for(i=0;i<50;i++){for(j=0;j<8;j++) printf "%.3f ", ((i*8+j)%97)/97.0; print ""}}' > "$WORK/objects.tsv"
+          awk 'BEGIN{for(j=0;j<8;j++) printf "%.3f ", j/8.0; print ""}' > "$WORK/query.tsv"
+          ( cd "$WORK" && ngt create -d 8 -o f -D 2 -E 5 index objects.tsv && ngt search -n 3 index query.tsv )
+          # The qbg binary just has to start: this proves the vendored
+          # BLAS/LAPACK/OpenMP libraries resolve at load time.
+          timeout 60 qbg > "$WORK/qbg-help.txt" 2>&1
+          grep -F 'Usage : qbg' "$WORK/qbg-help.txt"
+
+  publish-testpypi:
+    # Tag pushes (the only "push" trigger of this workflow) rehearse the
+    # release: everything is uploaded to TestPyPI for a real pip install
+    # check before being promoted to PyPI.
+    if: github.event_name == 'push'
+    needs: [sdist, wheel-x86_64, wheel-aarch64, wheel-macos, test-fat-wheel]
+    runs-on: ubuntu-latest
+    environment: pypi-test
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@76f52bc884231f62b9a034ebfe128415bbaabdfc # v1.12.4
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          password: ${{ secrets.NGT_TESTPYPI_TOKEN }}
+
+  rehearse-promotion:
+    # workflow_dispatch with a tag input rehearses the promotion path
+    # without uploading anything: it locates the successful tag-push run
+    # for the tag, downloads its artifacts, and runs twine check exactly
+    # like publish-pypi does. The build jobs are skipped for this kind of
+    # dispatch run.
+    if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Find the successful tag-push run for the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # No checkout in this job, so gh cannot infer the repository from
+          # a git remote; pass it explicitly.
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          RUN_ID=$(gh run list --workflow=build_wheels.yml --event=push --limit 100 \
+            --json databaseId,headBranch,conclusion,createdAt \
+            --jq "[.[] | select(.headBranch==\"$TAG\" and .conclusion==\"success\")] | sort_by(.createdAt) | reverse | .[0].databaseId")
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::No successful tag-push run found for $TAG. The artifacts must exist to rehearse the promotion."
+            exit 1
+          fi
+          echo "Promoting artifacts from run $RUN_ID"
+          echo "SOURCE_RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          path: dist
+          merge-multiple: true
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          github-token: ${{ github.token }}
+      - name: Check the artifacts with twine
+        run: |
+          pip install twine
+          ls -l dist/
+          twine check --strict dist/*
+
+  publish-pypi:
+    # A release promotes the artifacts of the successful tag-push run for
+    # the same tag. No rebuild happens here, so the files uploaded to
+    # PyPI are exactly the binaries that were rehearsed on TestPyPI.
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Find the successful tag-push run for the release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # No checkout in this job, so gh cannot infer the repository from
+          # a git remote; pass it explicitly.
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          RUN_ID=$(gh run list --workflow=build_wheels.yml --event=push --limit 100 \
+            --json databaseId,headBranch,conclusion,createdAt \
+            --jq "[.[] | select(.headBranch==\"$TAG\" and .conclusion==\"success\")] | sort_by(.createdAt) | reverse | .[0].databaseId")
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::No successful tag-push run found for $TAG. The artifacts must exist to promote them; re-push the tag to rebuild."
+            exit 1
+          fi
+          echo "Promoting artifacts from run $RUN_ID"
+          echo "SOURCE_RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          path: dist
+          merge-multiple: true
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          github-token: ${{ github.token }}
+      - name: Check the artifacts with twine
+        run: |
+          pip install twine
+          ls -l dist/
+          twine check --strict dist/*
+      - uses: pypa/gh-action-pypi-publish@76f52bc884231f62b9a034ebfe128415bbaabdfc # v1.12.4
+        with:
+          password: ${{ secrets.NGT_PYPI_TOKEN }}

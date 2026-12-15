@@ -41,6 +41,11 @@ endif(${NGT_SHARED_MEMORY_ALLOCATOR})
 # -DNGT_FLAT_OBJECT_REPOSITORY=OFF to keep the legacy pointer array.
 option(NGT_FLAT_OBJECT_REPOSITORY "Use the flat object repository instead of the pointer array" ON)
 
+# Link the ngt/qbg CLI executables against the static library so they need
+# no libngt.so at run time; BLAS/LAPACK/OpenMP are linked explicitly. Used
+# by the self-contained CLI binaries bundled in the Python wheels.
+option(NGT_CLI_STATIC "Build self-contained CLI binaries linked against the static library" OFF)
+
 # The flat object repository keeps objects in a process-local mapped region,
 # therefore it is incompatible with the shared memory allocator, which manages
 # persistent objects in its own mapped file. Disable the flat repository when

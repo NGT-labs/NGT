@@ -3,6 +3,23 @@ ngtpy
 
 NGT python
 
+## Installation and packaging
+
+    pip install ngt
+
+The Linux x86_64 wheels are "fat" wheels: they bundle the compiled
+extensions `_ngtpy_avx512`, `_ngtpy_avx2` and the portable `_ngtpy_base`,
+and the best one for the CPU is selected automatically at import time by
+probing `/proc/cpuinfo`. The aarch64 and macOS wheels bundle a single
+portable `_ngtpy` module. The `import ngtpy` API is identical everywhere.
+
+The Linux wheels also bundle the `ngt` and `qbg` command line tools with
+the BLAS/LAPACK/OpenMP libraries they need. Installing the wheel provides
+the `ngt` and `qbg` console commands, e.g.
+
+    ngt create -d 128 -o f -D 2 -E 10 index dataset.tsv
+    ngt search -n 10 index query.tsv
+
 Class Index
 ===========
 

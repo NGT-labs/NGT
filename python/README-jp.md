@@ -12,7 +12,7 @@ pip3 install ngt
 cd NGT_ROOT/python
 pip3 install .
 ```
-なお、古いCPUでも動作するように、PyPIのngtpyは個々のコンピュータ上でビルドしたngtpyよりも検索が遅い点、ご注意ください。
+PyPIのLinux x86_64用wheelは「ファットホイール」です。AVX-512・AVX2・ポータブルの各ビルドを同梱し、import時にCPUを判定して最適なものを自動的に選択します。Linux用のwheelには、`ngt`・`qbg`コマンドラインツールと、それらが必要とするライブラリも同梱されています。なお、AVX2非対応のCPUでは、ご自身のコンピュータ上で`-march=native`を付けてビルドしたngtpyの方が、ポータブルビルドよりも速い場合があります。
 
 ## ドキュメント
 

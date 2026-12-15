@@ -1195,7 +1195,17 @@ void releaseMemory() {
 #endif
 }
 
-PYBIND11_MODULE(ngtpy, m) {
+// The compiled extension module name is overridable at build time so that the
+// same source can produce the SIMD variant modules of the fat wheel
+// (_ngtpy_avx2, _ngtpy_avx512) as well as the default _ngtpy module. The
+// two-level macro indirection makes the -D definition expand correctly.
+#ifndef NGT_PYTHON_MODULE_NAME
+#define NGT_PYTHON_MODULE_NAME _ngtpy
+#endif
+#define NGT_PYBIND11_MODULE_EXPAND(name) PYBIND11_MODULE(name, m)
+#define NGT_PYBIND11_MODULE_NGT(name) NGT_PYBIND11_MODULE_EXPAND(name)
+
+NGT_PYBIND11_MODULE_NGT(NGT_PYTHON_MODULE_NAME) {
     m.doc() = "ngt python";
 
     m.attr("__version__") = NGT_VERSION;

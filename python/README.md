@@ -13,7 +13,7 @@ You can install the python bindings from source code. You **MUST** install the N
 cd NGT_ROOT/python
 pip3 install .
 ```
-Please note that the search speed of the ngtpy packages from PyPI is slower than that of the ngtpy that is built on your computer so that the package can be run on older CPUs.  
+The Linux x86_64 wheels from PyPI are fat wheels: they bundle the AVX-512, AVX2 and portable builds of ngtpy, and the best one for your CPU is selected automatically at import time. The Linux wheels also provide the `ngt` and `qbg` command line tools together with the libraries they need. Note that ngtpy built on your computer with `-march=native` can still be faster than the portable build on a CPU without AVX2.
 
 Building with `setup.py` directly or without build isolation requires pybind11 2.12.0 or newer.
 This version prevents a deadlock when multiple threads first convert a search query to a NumPy array.

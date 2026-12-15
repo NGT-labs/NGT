@@ -108,7 +108,6 @@ class CreationParameters {
     globalProperty.insertionRadiusCoefficient = creation.globalInsertionRadiusCoefficient;
     globalProperty.graphType                  = creation.globalGraphType;
     globalProperty.objectType                 = creation.globalObjectType;
-    globalProperty.seedSize                   = 0;
     localProperty.indexType                   = creation.localIndexType;
     localProperty.insertionRadiusCoefficient  = creation.localInsertionRadiusCoefficient;
     localProperty.graphType                   = creation.localGraphType;
