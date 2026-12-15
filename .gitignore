@@ -3,3 +3,6 @@ python/VERSION
 python/dist/
 python/ngt.egg-info/
 __pycache__/
+python/build-ci/
+python/ngtpy/bin/
+python/wheelhouse/

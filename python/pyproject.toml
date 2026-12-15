@@ -3,37 +3,60 @@ requires = ["setuptools", "pybind11>=2.12.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.cibuildwheel]
-build = "cp311-* cp312-* cp313-* cp314-*"
+build = "cp311-* cp312-* cp313-* cp314-* cp314t-*"
+enable = ["cpython-freethreading"]
 
 [tool.cibuildwheel.macos]
 archs = ["arm64"]
+# Builds the static library from the checked-out sources (NGT_SRC_DIR=..).
+# No CLI bundling on macOS: NGT_BUILD_CLI is left unset, so the wheel ships
+# only the _ngtpy module behind the ngtpy facade, without the ngt/qbg
+# console scripts.
+before-all = [
+  "brew install libomp",
+  "bash {project}/python/pypi/build_ngt.sh",
+]
 
 [tool.cibuildwheel.macos.environment]
+NGT_SRC_DIR = ".."
 NGT_STATIC_LIBRARY_PATH = "libngt.a"
-NGT_INCLUDE_DIR = "lib"
 NGT_BUILD_STATIC = "1"
 OpenMP_ROOT = "/opt/homebrew/opt/libomp"
 MACOSX_DEPLOYMENT_TARGET = "26.0"
 
 [tool.cibuildwheel.linux]
-# Mirrors the established distribution recipe in python/pypi/manylinux
-# (Dockerfile.manylinux_2_28 + work/manylinux_2_28.sh): build libngt.a
-# inside the container. NGT_AVX_DISABLED + NGT_MARCH_NATIVE_DISABLED give
-# the portable baseline build (-O2, no -march=native) used for the
-# baseline `ngt` package. ngt-src/ is staged next to the package.
-# manylinux (glibc) only — no musllinux, matching the old procedure.
-build = "cp311*-manylinux* cp312*-manylinux* cp313*-manylinux* cp314*-manylinux*"
+# Builds libngt.a inside the manylinux container via pypi/build_ngt.sh.
+# NGT_AVX_DISABLED + NGT_MARCH_NATIVE_DISABLED give the portable baseline
+# build (-O2, no -march=native). NGT_SRC_DIR points at the checkout root
+# next to the package. manylinux (glibc) only — no musllinux.
+# NGT_SIMD_VARIANT (single/base/avx2/avx512) is set per invocation by the
+# build_wheels workflow: the x86_64 fat wheel merges the base, avx2 and
+# avx512 wheels, each of which also bundles its ngt/qbg CLI binaries.
+build = "cp311-manylinux* cp312-manylinux* cp313-manylinux* cp314-manylinux* cp314t-manylinux*"
 manylinux-aarch64-image = "manylinux_2_28"
 manylinux-x86_64-image = "manylinux_2_28"
 before-all = [
-  "dnf install -y cmake blas-devel lapack-devel",
-  "cmake -S ngt-src -B build-ci -DCMAKE_BUILD_TYPE=Release -DNGT_AVX_DISABLED=ON -DNGT_MARCH_NATIVE_DISABLED=ON",
-  "cmake --build build-ci --parallel $(nproc)",
-  "cp build-ci/lib/NGT/libngt.a .",
-  "cp build-ci/lib/NGT/defines.h build-ci/lib/NGT/version_defs.h ngt-src/lib/NGT/",
+  # NGT links -lblas / -llapack by name (hardcoded in NGT's own
+  # CMakeLists). openblas-devel alone does not provide those unversioned
+  # link-time symlinks on manylinux_2_28; blas-devel / lapack-devel do
+  # (they come from the powertools/CRB repo, which the image enables).
+  # patchelf is used by the repair command to vendor the shared libraries.
+  "dnf install -y cmake patchelf openblas-devel blas-devel lapack-devel",
+  "bash {project}/python/pypi/build_ngt.sh",
 ]
+# First vendor BLAS/LAPACK/OpenMP (and their
+# dependencies) into ngtpy/lib/ and point the extension modules and the
+# bundled CLI binaries at the copies with $ORIGIN-relative RUNPATHs, so
+# the extension and the CLI share one copy of each library. Then auditwheel
+# validates symbol compatibility and applies the manylinux_2_28 tag. Its ISA
+# check is disabled because the fat wheel dispatches the optimized variants.
+repair-wheel-command = "python {project}/python/pypi/vendor_libs.py {wheel} {dest_dir}"
 
 [tool.cibuildwheel.linux.environment]
+# NOTE: a CIBW_ENVIRONMENT setting in the build_wheels workflow replaces
+# this table entirely, so the workflow repeats the constant part in its
+# NGT_CI_ENV variable. Keep both in sync.
+NGT_SRC_DIR = ".."
 NGT_STATIC_LIBRARY_PATH = "libngt.a"
-NGT_INCLUDE_DIR = "ngt-src/lib"
 NGT_BUILD_STATIC = "1"
+NGT_BUILD_CLI = "1"

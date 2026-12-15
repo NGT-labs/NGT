@@ -3,6 +3,23 @@ ngtpy
 
 NGT python
 
+## インストールとパッケージ構成
+
+    pip install ngt
+
+Linux x86_64 の wheel は「ファットホイール」です。コンパイル済み拡張モジュール
+`_ngtpy_avx512`、`_ngtpy_avx2`、ポータブルな `_ngtpy_base` を同梱し、import 時に
+`/proc/cpuinfo` を参照して CPU に最適なものを自動的に選択します。aarch64 と macOS の
+wheel はポータブルな `_ngtpy` モジュール 1 本のみを同梱します。`import ngtpy` の
+API はいずれの環境でも同一です。
+
+Linux の wheel には、`ngt`・`qbg` コマンドラインツールと、それらが必要とする
+BLAS/LAPACK/OpenMP ライブラリも同梱されています。wheel をインストールすると
+`ngt` と `qbg` のコンソールコマンドが使えるようになります。
+
+    ngt create -d 128 -o f -D 2 -E 10 index dataset.tsv
+    ngt search -n 10 index query.tsv
+
 Class Index
 ===========
 
