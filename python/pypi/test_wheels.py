@@ -10,20 +10,38 @@ get_object consistency, incremental insert + build_index, remove + save,
 reopen after save.
 """
 import os
-import importlib
+import sys
 import tempfile
 
 import numpy as np
-import ngtpy
 
 # The merged wheel must also work through the portable fallback, even when
 # the runner would normally select an optimized module. CI only sets this
 # for variants whose instruction sets the runner supports.
+# Do not import the facade and THEN another extension: pybind11 registers
+# the same types globally, so loading two variants in one process fails.
 variant = os.environ.get("NGT_TEST_VARIANT")
+
+
+class _OnlyRequestedVariant:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.startswith("ngtpy._ngtpy") and fullname != "ngtpy._ngtpy_" + variant:
+            raise ModuleNotFoundError(f"{fullname} is disabled for the {variant} test")
+        return None
+
+
 if variant:
     if variant not in ("base", "avx2", "avx512"):
         raise ValueError(f"unknown test variant: {variant}")
-    ngtpy = importlib.import_module("ngtpy._ngtpy_" + variant)
+    finder = _OnlyRequestedVariant()
+    sys.meta_path.insert(0, finder)
+try:
+    import ngtpy
+finally:
+    if variant:
+        sys.meta_path.remove(finder)
+if variant:
+    assert ngtpy._impl.__name__ == "ngtpy._ngtpy_" + variant
 print("Testing", getattr(ngtpy, "_impl", ngtpy).__name__)
 
 rng = np.random.default_rng(42)

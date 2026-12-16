@@ -3,12 +3,14 @@
 Run with: python python/pypi/test_packaging.py
 """
 
+import ast
 import csv
 import importlib.util
 import io
 import os
 from pathlib import Path
 import runpy
+import sys
 import tempfile
 import types
 import unittest
@@ -32,6 +34,37 @@ vendor = load("ngt_test_vendor", PYTHON_DIR / "pypi/vendor_libs.py")
 
 
 class CpuTests(unittest.TestCase):
+    def test_variant_test_does_not_import_two_extensions(self):
+        # Execute just the test script's import/setup section, without numpy
+        # or the native index operations. Pure-Python stand-ins track which
+        # extension names the facade actually imports.
+        tree = ast.parse((PYTHON_DIR / "pypi/test_wheels.py").read_text())
+        header = []
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "rng" for t in node.targets):
+                break
+            if isinstance(node, ast.Import) and any(alias.name == "numpy" for alias in node.names):
+                continue
+            header.append(node)
+        code = compile(ast.Module(body=header, type_ignores=[]), "test_wheels.py", "exec")
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "ngtpy"
+            package.mkdir()
+            (package / "__init__.py").write_text((PYTHON_DIR / "ngtpy/__init__.py").read_text())
+            (package / "_cpu.py").write_text('def machine(): return "x86_64"\ndef has_avx512(): return False\ndef has_avx2(): return True\n')
+            for variant in ("base", "avx2"):
+                (package / ("_ngtpy_" + variant + ".py")).write_text('Index = "test"\n')
+            for variant in ("base", "avx2"):
+                with self.subTest(variant=variant), mock.patch.dict(sys.modules), mock.patch.object(sys, "path", [tmp, *sys.path]), mock.patch.dict(os.environ, {"NGT_TEST_VARIANT": variant}):
+                    for name in list(sys.modules):
+                        if name == "ngtpy" or name.startswith("ngtpy."):
+                            del sys.modules[name]
+                    namespace = {}
+                    exec(code, namespace)
+                    other = "avx2" if variant == "base" else "base"
+                    self.assertNotIn("ngtpy._ngtpy_" + other, sys.modules)
+                    self.assertEqual(namespace["ngtpy"]._impl.__name__, "ngtpy._ngtpy_" + variant)
+
     def test_incomplete_haswell_is_not_selected(self):
         for missing in cpu._HASWELL_FLAGS:
             flags = cpu._HASWELL_FLAGS - {missing}
