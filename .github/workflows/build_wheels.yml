@@ -82,14 +82,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build the base-variant wheel
-        uses: pypa/cibuildwheel@8d2b08b68458a16aeb24b64e68a09ab1c8e82084 # v3.4.1
+        uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
         with:
           package-dir: python
           output-dir: wheelhouse-base
         env:
           CIBW_ENVIRONMENT: ${{ env.NGT_CI_ENV }} NGT_SIMD_VARIANT=base
       - name: Build the avx2-variant wheel
-        uses: pypa/cibuildwheel@8d2b08b68458a16aeb24b64e68a09ab1c8e82084 # v3.4.1
+        uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
         with:
           package-dir: python
           output-dir: wheelhouse-avx2
@@ -97,7 +97,7 @@ jobs:
           CIBW_ENVIRONMENT: ${{ env.NGT_CI_ENV }} NGT_SIMD_VARIANT=avx2
           CIBW_TEST_COMMAND: ""
       - name: Build the avx512-variant wheel
-        uses: pypa/cibuildwheel@8d2b08b68458a16aeb24b64e68a09ab1c8e82084 # v3.4.1
+        uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
         with:
           package-dir: python
           output-dir: wheelhouse-avx512
@@ -134,7 +134,7 @@ jobs:
       CIBW_ENVIRONMENT: "NGT_SIMD_VARIANT=single NGT_SRC_DIR=.. NGT_STATIC_LIBRARY_PATH=libngt.a NGT_BUILD_STATIC=1 NGT_BUILD_CLI=1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pypa/cibuildwheel@8d2b08b68458a16aeb24b64e68a09ab1c8e82084 # v3.4.1
+      - uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
         with:
           package-dir: python
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -160,7 +160,7 @@ jobs:
       # the ngt/qbg console scripts.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pypa/cibuildwheel@8d2b08b68458a16aeb24b64e68a09ab1c8e82084 # v3.4.1
+      - uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
         with:
           package-dir: python
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
