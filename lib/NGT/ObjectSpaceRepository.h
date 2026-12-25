@@ -833,7 +833,9 @@ class ObjectSpaceRepository : public ObjectSpace, public ObjectRepository {
     // Set raw distance function for fast non-virtual dispatch.
     switch (distanceType) {
     case DistanceTypeL1:
-      if (typeid(OBJECT_TYPE) == typeid(uint8_t)) {
+      if (typeid(OBJECT_TYPE) == typeid(qsint8)) {
+        primitiveComparator = PrimitiveComparator::L1Qsint8::compare;
+      } else if (typeid(OBJECT_TYPE) == typeid(uint8_t)) {
         primitiveComparator = PrimitiveComparator::L1Uint8::compare;
       } else if (typeid(OBJECT_TYPE) == typeid(float)) {
         primitiveComparator = PrimitiveComparator::L1Float::compare;
@@ -844,7 +846,9 @@ class ObjectSpaceRepository : public ObjectSpace, public ObjectRepository {
       }
       break;
     case DistanceTypeL2:
-      if (typeid(OBJECT_TYPE) == typeid(uint8_t)) {
+      if (typeid(OBJECT_TYPE) == typeid(qsint8)) {
+        primitiveComparator = PrimitiveComparator::L2Qsint8::compare;
+      } else if (typeid(OBJECT_TYPE) == typeid(uint8_t)) {
         primitiveComparator = PrimitiveComparator::L2Uint8::compare;
       } else if (typeid(OBJECT_TYPE) == typeid(float)) {
         primitiveComparator = PrimitiveComparator::L2Float::compare;
