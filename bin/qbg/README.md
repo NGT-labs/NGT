@@ -75,7 +75,7 @@ Specify the number of trials to optimize the subvector quantization.
 
 Search the index using the specified query data.
 
-      $ qbg search-qg [-n number_of_search_objects] [-e search_range_coefficient] [-p result_expansion]
+      $ qbg search-qg [-n number_of_search_objects] [-e search_range_coefficient] [-p result_expansion[,refinement_rate]]
           [-r search_radius] index query_data
         
 
@@ -93,6 +93,12 @@ Specify the magnification coefficient (epsilon) of the search range. A larger va
 
 **-p** *result_expansion* (default = 3.0)   
 Specify the expansion ratio of the number of approximate inner search objects to the number of search objects. For example, when the ratio is 10 and the number of search objects is 20, the number of the approximate search objects is set to 200 inside the search processing. A larger value brings higher accuracy but slower searching.
+
+An optional comma-separated refinement rate defaults to 1. For example,
+`-p 2,0.5` sets result expansion to 2 and refinement rate to 0.5. The rate
+must be finite and nonnegative; values greater than 1 are supported.
+The existing expansion sweep syntax is preserved: `-p 2:8:2,0.5` uses
+the same rate for each expansion in the sweep.
 
 ### CREATE
 Make and initialize a QBG directory for the quantized blob graph.
@@ -294,4 +300,3 @@ Search k nearest neighbors with the quantized blob graph:
 
       $ qbg search -n 20 -e 0.02 qbg-index query.tsv
       
-

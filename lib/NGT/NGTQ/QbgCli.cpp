@@ -439,6 +439,19 @@ class SearchParameters : public NGT::Command::SearchParameters {
   SearchParameters(NGT::Args &args) : NGT::Command::SearchParameters(args, "0.02") {
     stepOfResultExpansion       = 2;
     std::string resultExpansion = args.getString("p", "3.0");
+    refinementRate              = 1.0f;
+    const auto separator        = resultExpansion.find(',');
+    if (separator != std::string::npos) {
+      if (separator == 0 || separator + 1 == resultExpansion.size() ||
+          resultExpansion.find(',', separator + 1) != std::string::npos) {
+        NGTThrowException("Invalid -p: expected expansion[,refinement-rate].");
+      }
+      refinementRate = NGT::Common::strtod(resultExpansion.substr(separator + 1));
+      if (!std::isfinite(refinementRate) || refinementRate < 0.0f) {
+        NGTThrowException("QG refinement rate must be finite and nonnegative.");
+      }
+      resultExpansion.resize(separator);
+    }
     std::vector<std::string> tokens;
     NGT::Common::tokenize(resultExpansion, tokens, ":");
     if (tokens.size() >= 1) {
@@ -459,6 +472,7 @@ class SearchParameters : public NGT::Command::SearchParameters {
   float beginOfResultExpansion;
   float endOfResultExpansion;
   float stepOfResultExpansion;
+  float refinementRate;
   float searchExpansion;
   size_t idBitShift;
   char distanceHeapSorterMode;
@@ -579,6 +593,7 @@ void searchQG(NGTQG::Index &index, SearchParameters &searchParameters, ostream &
         epsilon         = param;
       }
       searchQuery.setResultExpansion(resultExpansion);
+      searchQuery.setRefinementRate(searchParameters.refinementRate);
       searchQuery.setEpsilon(epsilon);
       searchQuery.setEdgeSize(searchParameters.edgeSize);
 #ifdef NGTQG_DISTANCE_HEAP_SORTER
@@ -615,6 +630,7 @@ void searchQG(NGTQG::Index &index, SearchParameters &searchParameters, ostream &
         stream << "# Radius=" << searchParameters.radius << endl;
         stream << "# Epsilon*=" << epsilon << endl;
         stream << "# Result Expansion*=" << resultExpansion << endl;
+        stream << "# Refinement Rate=" << searchParameters.refinementRate << endl;
         stream << "# Factor=" << param << endl;
         stream << "# Query Time (msec)=" << timer.time * 1000.0 << endl;
         stream << "# Distance Computation=" << searchQuery.distanceComputationCount << endl;
@@ -652,7 +668,8 @@ void searchQG(NGTQG::Index &index, SearchParameters &searchParameters, ostream &
 void QBG::CLI::searchQG(NGT::Args &args) {
   const string usage =
       "Usage: qbg search-qg [-i index-type(g|t|s)] [-n result-size] [-e epsilon] [-E edge-size] "
-      "[-o output-mode] [-p result-expansion] [-H heap-mode(0=new,1=old)] index(input) query.tsv(input)";
+      "[-o output-mode] [-p result-expansion[,refinement-rate]] [-H heap-mode(0=new,1=old)] "
+      "index(input) query.tsv(input)";
 
   args.parse("v");
 

@@ -20,6 +20,7 @@
 #include "NGT/Index.h"
 #include "NGT/NGTQ/Quantizer.h"
 #include "NGT/NGTQ/FilteredDistanceBucketSorter.h"
+#include "NGT/NGTQ/Refinement.h"
 #include <algorithm>
 #define NGTQ_QUANTIZED_TREE
 #define REMOVE_SEED_PROC
@@ -134,7 +135,8 @@ class SearchContainer : public NGT::SearchContainer {
         ,
         distanceLutScaleFactor(sc.distanceLutScaleFactor)
 #endif
-  {
+        ,
+        refinementRate(sc.refinementRate) {
   }
   SearchContainer()
       : resultExpansion(0.0), idBitShift(3), searchExpansion(1.0f)
@@ -146,10 +148,17 @@ class SearchContainer : public NGT::SearchContainer {
         ,
         distanceLutScaleFactor(2.0)
 #endif
-  {
+        ,
+        refinementRate(1.0f) {
   }
 
   void setResultExpansion(float re) { resultExpansion = re; }
+  void setRefinementRate(float rate) {
+    if (!std::isfinite(rate) || rate < 0.0f) {
+      NGTThrowException("QG refinement rate must be finite and nonnegative.");
+    }
+    refinementRate = rate;
+  }
 #ifdef NGT_QUANTIZED_DISTANCE_SCALE_FACTOR
   void setDistanceLutScaleFactor(float sf) { distanceLutScaleFactor = sf; }
 #endif
@@ -165,6 +174,7 @@ class SearchContainer : public NGT::SearchContainer {
 #ifdef NGT_QUANTIZED_DISTANCE_SCALE_FACTOR
   float distanceLutScaleFactor;
 #endif
+  float refinementRate;
 };
 
 class SearchQuery : public NGTQG::SearchContainer, public NGT::QueryContainer {
@@ -378,7 +388,17 @@ class Index : public NGT::Index {
     if (sc.resultIsAvailable()) {
       NGT::ObjectDistances &qresults = sc.getResult();
       qresults.moveFrom(results);
-      if (sc.resultExpansion >= 1.0) {
+#if NGTQG_PARTIAL_REFINEMENT
+      if (sc.resultExpansion > 1.0) {
+        auto &objectRepository = NGT::Index::getObjectSpace().getRepository();
+        auto &comparator       = NGT::Index::getObjectSpace().getComparator();
+        detail::partiallyRefine(
+            qresults, sizeBackup, sc.size, sc.refinementRate, specifiedRadius,
+            [&](auto id, size_t) { return comparator(sc.object, *objectRepository.get(id)); });
+        sc.size = sizeBackup;
+      } else
+#endif
+          if (sc.resultExpansion >= 1.0) {
         {
           NGT::ObjectRepository &objectRepository  = NGT::Index::getObjectSpace().getRepository();
           NGT::ObjectSpace::Comparator &comparator = NGT::Index::getObjectSpace().getComparator();
@@ -592,6 +612,42 @@ class Index : public NGT::Index {
           qresults[i].distance = 0.0;
         }
       } else {
+#if NGTQG_PARTIAL_REFINEMENT
+        qresults.resize(resultCount);
+        for (size_t i = 0; i < resultCount; ++i) {
+          qresults[i].id       = final_results[i].id;
+          qresults[i].distance = final_results[i].distance;
+        }
+        auto &objectRepository   = NGT::Index::getObjectSpace().getRepository();
+        auto primitiveComparator = NGT::Index::getObjectSpace().getPrimitiveComparator();
+        const size_t dim         = graph.getObjectSpace().getDimension();
+#ifdef NGTQG_PREFETCH
+        const size_t prefetchBytes = graph.getObjectSpace().getByteSizeOfPaddedObject() >> 2;
+#endif
+        detail::partiallyRefine(
+            qresults, sc.size, expandedSize, sc.refinementRate, specifiedRadius,
+            [&](auto id, [[maybe_unused]] size_t i) {
+#ifdef NGTQG_PREFETCH
+              for (size_t offset : {size_t{3}, size_t{6}}) {
+                if (i + offset < qresults.size()) {
+#if defined(NGT_SHARED_MEMORY_ALLOCATOR)
+                  auto &next = *objectRepository.get(qresults[i + offset].id);
+#else
+                  auto &next = *objectRepository[qresults[i + offset].id];
+#endif
+                  NGT::MemoryCache::prefetch(static_cast<uint8_t *>(next.getPointer()), prefetchBytes);
+                }
+              }
+#endif
+#if defined(NGT_SHARED_MEMORY_ALLOCATOR)
+              auto &obj = *objectRepository.get(id);
+              return primitiveComparator(sc.object.getPointer(),
+                                         obj.getPointer(0, objectRepository.getAllocator()), dim);
+#else
+              return primitiveComparator(sc.object.getPointer(), objectRepository[id]->getPointer(), dim);
+#endif
+            });
+#else
         {
           NGT::ObjectRepository &objectRepository = NGT::Index::getObjectSpace().getRepository();
           auto primitiveComparator                = NGT::Index::getObjectSpace().getPrimitiveComparator();
@@ -697,6 +753,7 @@ class Index : public NGT::Index {
         if (sc.size < qresults.size()) {
           qresults.resize(sc.size);
         }
+#endif // NGTQG_PARTIAL_REFINEMENT
       }
     } else {
       while (!sc.workingResult.empty()) {
