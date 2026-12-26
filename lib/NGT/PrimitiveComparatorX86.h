@@ -840,11 +840,91 @@ class PrimitiveComparator {
 #endif
 
   inline static double compareDotProduct(const uint8_t *a, const uint8_t *b, size_t size) {
-    double sum = 0.0;
-    for (size_t loc = 0; loc < size; loc++) {
-      sum += static_cast<double>(a[loc]) * static_cast<double>(b[loc]);
+    const uint8_t *last = a + size;
+    uint64_t total      = 0;
+#if defined(NGT_AVX512) && defined(__AVX512BW__)
+    const __m512i mask = _mm512_set1_epi16(0x00FF);
+    while (a + 64 <= last) {
+      __m512i sum0  = _mm512_setzero_si512();
+      __m512i sum1  = _mm512_setzero_si512();
+      size_t chunks = static_cast<size_t>(last - a) / 64;
+      if (chunks > 512) chunks = 512;
+      const uint8_t *block_end = a + chunks * 64;
+      while (a < block_end) {
+        __m512i ra  = _mm512_loadu_si512(a);
+        __m512i rb  = _mm512_loadu_si512(b);
+        __m512i alo = _mm512_and_si512(ra, mask);
+        __m512i blo = _mm512_and_si512(rb, mask);
+        __m512i ahi = _mm512_srli_epi16(ra, 8);
+        __m512i bhi = _mm512_srli_epi16(rb, 8);
+        sum0        = _mm512_add_epi32(sum0, _mm512_madd_epi16(alo, blo));
+        sum1        = _mm512_add_epi32(sum1, _mm512_madd_epi16(ahi, bhi));
+        a += 64;
+        b += 64;
+      }
+      total += static_cast<uint64_t>(static_cast<uint32_t>(_mm512_reduce_add_epi32(sum0))) +
+               static_cast<uint64_t>(static_cast<uint32_t>(_mm512_reduce_add_epi32(sum1)));
     }
-    return sum;
+#endif
+#if defined(NGT_AVX512) || defined(NGT_AVX2)
+    const __m256i mask256 = _mm256_set1_epi16(0x00FF);
+    while (a + 32 <= last) {
+      __m256i sum0  = _mm256_setzero_si256();
+      __m256i sum1  = _mm256_setzero_si256();
+      size_t chunks = static_cast<size_t>(last - a) / 32;
+      if (chunks > 512) chunks = 512;
+      const uint8_t *block_end = a + chunks * 32;
+      while (a < block_end) {
+        __m256i ra  = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(a));
+        __m256i rb  = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(b));
+        __m256i alo = _mm256_and_si256(ra, mask256);
+        __m256i blo = _mm256_and_si256(rb, mask256);
+        __m256i ahi = _mm256_srli_epi16(ra, 8);
+        __m256i bhi = _mm256_srli_epi16(rb, 8);
+        sum0        = _mm256_add_epi32(sum0, _mm256_madd_epi16(alo, blo));
+        sum1        = _mm256_add_epi32(sum1, _mm256_madd_epi16(ahi, bhi));
+        a += 32;
+        b += 32;
+      }
+      __m256i sum256 = _mm256_add_epi32(sum0, sum1);
+      __m128i sum128 =
+          _mm_add_epi32(_mm256_castsi256_si128(sum256), _mm256_extracti128_si256(sum256, 1));
+      __m128i hi64 = _mm_unpackhi_epi64(sum128, sum128);
+      __m128i s64  = _mm_add_epi32(sum128, hi64);
+      __m128i hi32 = _mm_shuffle_epi32(s64, _MM_SHUFFLE(1, 1, 1, 1));
+      total += static_cast<uint64_t>(static_cast<uint32_t>(_mm_cvtsi128_si32(_mm_add_epi32(s64, hi32))));
+    }
+#else
+    const __m128i mask128 = _mm_set1_epi16(0x00FF);
+    while (a + 16 <= last) {
+      __m128i sum0  = _mm_setzero_si128();
+      __m128i sum1  = _mm_setzero_si128();
+      size_t chunks = static_cast<size_t>(last - a) / 16;
+      if (chunks > 1024) chunks = 1024;
+      const uint8_t *block_end = a + chunks * 16;
+      while (a < block_end) {
+        __m128i ra  = _mm_loadu_si128(reinterpret_cast<const __m128i *>(a));
+        __m128i rb  = _mm_loadu_si128(reinterpret_cast<const __m128i *>(b));
+        __m128i alo = _mm_and_si128(ra, mask128);
+        __m128i blo = _mm_and_si128(rb, mask128);
+        __m128i ahi = _mm_srli_epi16(ra, 8);
+        __m128i bhi = _mm_srli_epi16(rb, 8);
+        sum0        = _mm_add_epi32(sum0, _mm_madd_epi16(alo, blo));
+        sum1        = _mm_add_epi32(sum1, _mm_madd_epi16(ahi, bhi));
+        a += 16;
+        b += 16;
+      }
+      __m128i sum128 = _mm_add_epi32(sum0, sum1);
+      __m128i hi64   = _mm_unpackhi_epi64(sum128, sum128);
+      __m128i s64    = _mm_add_epi32(sum128, hi64);
+      __m128i hi32   = _mm_shuffle_epi32(s64, _MM_SHUFFLE(1, 1, 1, 1));
+      total += static_cast<uint64_t>(static_cast<uint32_t>(_mm_cvtsi128_si32(_mm_add_epi32(s64, hi32))));
+    }
+#endif
+    while (a < last) {
+      total += static_cast<uint64_t>(*a++) * static_cast<uint64_t>(*b++);
+    }
+    return static_cast<double>(total);
   }
   inline static double compareDotProduct(const int8_t *a, const int8_t *b, size_t size) {
     const auto *last = a + size;
@@ -1140,16 +1220,133 @@ class PrimitiveComparator {
 #endif
 
   inline static double compareCosine(const unsigned char *a, const unsigned char *b, size_t size) {
-    double normA = 0.0;
-    double normB = 0.0;
-    double sum   = 0.0;
-    for (size_t loc = 0; loc < size; loc++) {
-      normA += static_cast<double>(a[loc]) * static_cast<double>(a[loc]);
-      normB += static_cast<double>(b[loc]) * static_cast<double>(b[loc]);
-      sum += static_cast<double>(a[loc]) * static_cast<double>(b[loc]);
+    const unsigned char *last = a + size;
+    uint64_t normA            = 0;
+    uint64_t normB            = 0;
+    uint64_t sum              = 0;
+#if defined(NGT_AVX512) && defined(__AVX512BW__)
+    const __m512i mask = _mm512_set1_epi16(0x00FF);
+    while (a + 64 <= last) {
+      __m512i na0   = _mm512_setzero_si512();
+      __m512i na1   = _mm512_setzero_si512();
+      __m512i nb0   = _mm512_setzero_si512();
+      __m512i nb1   = _mm512_setzero_si512();
+      __m512i s0    = _mm512_setzero_si512();
+      __m512i s1    = _mm512_setzero_si512();
+      size_t chunks = static_cast<size_t>(last - a) / 64;
+      if (chunks > 512) chunks = 512;
+      const unsigned char *block_end = a + chunks * 64;
+      while (a < block_end) {
+        __m512i ra  = _mm512_loadu_si512(a);
+        __m512i rb  = _mm512_loadu_si512(b);
+        __m512i alo = _mm512_and_si512(ra, mask);
+        __m512i blo = _mm512_and_si512(rb, mask);
+        __m512i ahi = _mm512_srli_epi16(ra, 8);
+        __m512i bhi = _mm512_srli_epi16(rb, 8);
+        na0         = _mm512_add_epi32(na0, _mm512_madd_epi16(alo, alo));
+        na1         = _mm512_add_epi32(na1, _mm512_madd_epi16(ahi, ahi));
+        nb0         = _mm512_add_epi32(nb0, _mm512_madd_epi16(blo, blo));
+        nb1         = _mm512_add_epi32(nb1, _mm512_madd_epi16(bhi, bhi));
+        s0          = _mm512_add_epi32(s0, _mm512_madd_epi16(alo, blo));
+        s1          = _mm512_add_epi32(s1, _mm512_madd_epi16(ahi, bhi));
+        a += 64;
+        b += 64;
+      }
+      normA += static_cast<uint64_t>(static_cast<uint32_t>(_mm512_reduce_add_epi32(na0))) +
+               static_cast<uint64_t>(static_cast<uint32_t>(_mm512_reduce_add_epi32(na1)));
+      normB += static_cast<uint64_t>(static_cast<uint32_t>(_mm512_reduce_add_epi32(nb0))) +
+               static_cast<uint64_t>(static_cast<uint32_t>(_mm512_reduce_add_epi32(nb1)));
+      sum += static_cast<uint64_t>(static_cast<uint32_t>(_mm512_reduce_add_epi32(s0))) +
+             static_cast<uint64_t>(static_cast<uint32_t>(_mm512_reduce_add_epi32(s1)));
+    }
+#endif
+#if defined(NGT_AVX512) || defined(NGT_AVX2)
+    auto hsum256 = [](__m256i v) -> uint64_t {
+      __m128i s128 = _mm_add_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
+      __m128i hi64 = _mm_unpackhi_epi64(s128, s128);
+      __m128i s64  = _mm_add_epi32(s128, hi64);
+      __m128i hi32 = _mm_shuffle_epi32(s64, _MM_SHUFFLE(1, 1, 1, 1));
+      return static_cast<uint64_t>(static_cast<uint32_t>(_mm_cvtsi128_si32(_mm_add_epi32(s64, hi32))));
+    };
+    const __m256i mask256 = _mm256_set1_epi16(0x00FF);
+    while (a + 32 <= last) {
+      __m256i na0   = _mm256_setzero_si256();
+      __m256i na1   = _mm256_setzero_si256();
+      __m256i nb0   = _mm256_setzero_si256();
+      __m256i nb1   = _mm256_setzero_si256();
+      __m256i s0    = _mm256_setzero_si256();
+      __m256i s1    = _mm256_setzero_si256();
+      size_t chunks = static_cast<size_t>(last - a) / 32;
+      if (chunks > 512) chunks = 512;
+      const unsigned char *block_end = a + chunks * 32;
+      while (a < block_end) {
+        __m256i ra  = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(a));
+        __m256i rb  = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(b));
+        __m256i alo = _mm256_and_si256(ra, mask256);
+        __m256i blo = _mm256_and_si256(rb, mask256);
+        __m256i ahi = _mm256_srli_epi16(ra, 8);
+        __m256i bhi = _mm256_srli_epi16(rb, 8);
+        na0         = _mm256_add_epi32(na0, _mm256_madd_epi16(alo, alo));
+        na1         = _mm256_add_epi32(na1, _mm256_madd_epi16(ahi, ahi));
+        nb0         = _mm256_add_epi32(nb0, _mm256_madd_epi16(blo, blo));
+        nb1         = _mm256_add_epi32(nb1, _mm256_madd_epi16(bhi, bhi));
+        s0          = _mm256_add_epi32(s0, _mm256_madd_epi16(alo, blo));
+        s1          = _mm256_add_epi32(s1, _mm256_madd_epi16(ahi, bhi));
+        a += 32;
+        b += 32;
+      }
+      normA += hsum256(_mm256_add_epi32(na0, na1));
+      normB += hsum256(_mm256_add_epi32(nb0, nb1));
+      sum += hsum256(_mm256_add_epi32(s0, s1));
+    }
+#else
+    auto hsum128 = [](__m128i v) -> uint64_t {
+      __m128i hi64 = _mm_unpackhi_epi64(v, v);
+      __m128i s64  = _mm_add_epi32(v, hi64);
+      __m128i hi32 = _mm_shuffle_epi32(s64, _MM_SHUFFLE(1, 1, 1, 1));
+      return static_cast<uint64_t>(static_cast<uint32_t>(_mm_cvtsi128_si32(_mm_add_epi32(s64, hi32))));
+    };
+    const __m128i mask128 = _mm_set1_epi16(0x00FF);
+    while (a + 16 <= last) {
+      __m128i na0   = _mm_setzero_si128();
+      __m128i na1   = _mm_setzero_si128();
+      __m128i nb0   = _mm_setzero_si128();
+      __m128i nb1   = _mm_setzero_si128();
+      __m128i s0    = _mm_setzero_si128();
+      __m128i s1    = _mm_setzero_si128();
+      size_t chunks = static_cast<size_t>(last - a) / 16;
+      if (chunks > 1024) chunks = 1024;
+      const unsigned char *block_end = a + chunks * 16;
+      while (a < block_end) {
+        __m128i ra  = _mm_loadu_si128(reinterpret_cast<const __m128i *>(a));
+        __m128i rb  = _mm_loadu_si128(reinterpret_cast<const __m128i *>(b));
+        __m128i alo = _mm_and_si128(ra, mask128);
+        __m128i blo = _mm_and_si128(rb, mask128);
+        __m128i ahi = _mm_srli_epi16(ra, 8);
+        __m128i bhi = _mm_srli_epi16(rb, 8);
+        na0         = _mm_add_epi32(na0, _mm_madd_epi16(alo, alo));
+        na1         = _mm_add_epi32(na1, _mm_madd_epi16(ahi, ahi));
+        nb0         = _mm_add_epi32(nb0, _mm_madd_epi16(blo, blo));
+        nb1         = _mm_add_epi32(nb1, _mm_madd_epi16(bhi, bhi));
+        s0          = _mm_add_epi32(s0, _mm_madd_epi16(alo, blo));
+        s1          = _mm_add_epi32(s1, _mm_madd_epi16(ahi, bhi));
+        a += 16;
+        b += 16;
+      }
+      normA += hsum128(_mm_add_epi32(na0, na1));
+      normB += hsum128(_mm_add_epi32(nb0, nb1));
+      sum += hsum128(_mm_add_epi32(s0, s1));
+    }
+#endif
+    while (a < last) {
+      uint64_t va = *a++;
+      uint64_t vb = *b++;
+      normA += va * va;
+      normB += vb * vb;
+      sum += va * vb;
     }
 
-    double cosine = sum / sqrt(normA * normB);
+    double cosine = static_cast<double>(sum) / sqrt(static_cast<double>(normA) * static_cast<double>(normB));
 
     return cosine;
   }
