@@ -1395,6 +1395,12 @@ uint8_t *ngt_get_object_as_integer(NGTObjectSpace object_space, ObjectID id, NGT
 }
 
 float *ngt_get_allocated_object_as_float(NGTObjectSpace object_space, ObjectID id, NGTError error) {
+  if (object_space == NULL) {
+    std::stringstream ss;
+    ss << "Capi : " << __FUNCTION__ << "() : parametor error: object_space = " << object_space;
+    operate_error_string_(ss, error);
+    return NULL;
+  }
   auto objectSpace = static_cast<NGT::ObjectSpace *>(object_space);
   std::vector<float> v;
   try {
@@ -1406,14 +1412,16 @@ float *ngt_get_allocated_object_as_float(NGTObjectSpace object_space, ObjectID i
     return NULL;
   }
   auto sizeOfObject = sizeof(float) * v.size();
-  auto fv           = static_cast<float *>(malloc(sizeOfObject));
+  auto fv           = static_cast<float *>(malloc(sizeOfObject > 0 ? sizeOfObject : 1));
   if (fv == NULL) {
     std::stringstream ss;
     ss << "Capi : " << __FUNCTION__ << "() : Error: Cannot allocate a vector.";
     operate_error_string_(ss, error);
     return NULL;
   }
-  memcpy(fv, v.data(), sizeOfObject);
+  if (sizeOfObject > 0) {
+    memcpy(fv, v.data(), sizeOfObject);
+  }
   return fv;
 }
 
