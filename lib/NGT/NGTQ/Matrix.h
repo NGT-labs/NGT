@@ -15,6 +15,7 @@
 //
 #include <stdio.h>
 #include <assert.h>
+#include <cstdint>
 #include <iostream>
 #include <cstring>
 #include <vector>
@@ -53,8 +54,13 @@ template <typename T> class Matrix {
   ~Matrix() { delete[] matrix; }
 
   Matrix<T> &operator=(const Matrix<T> &m) {
+    if (this == &m) {
+      return *this;
+    }
     allocate(m.row, m.col);
-    std::memcpy(matrix, m.matrix, row * col * sizeof(T));
+    if (row > 0 && col > 0 && matrix != nullptr && m.matrix != nullptr) {
+      std::memcpy(matrix, m.matrix, row * col * sizeof(T));
+    }
     return *this;
   }
 
@@ -69,6 +75,10 @@ template <typename T> class Matrix {
   }
 
   void construct(const std::vector<std::vector<float>> &v) {
+    if (v.empty()) {
+      allocate(0, 0);
+      return;
+    }
 #if !defined(NGT_DISABLE_BLAS)
     allocate(v[0].size(), v.size());
 #else
@@ -80,14 +90,21 @@ template <typename T> class Matrix {
   void allocate(size_t r, size_t c) {
     if (matrix != 0) {
       delete[] matrix;
+      matrix = nullptr;
     }
+    row = 0;
+    col = 0;
+    if (r == 0 || c == 0) {
+      row = r;
+      col = c;
+      return;
+    }
+    if (c > SIZE_MAX / r || (r * c) > SIZE_MAX / sizeof(T)) {
+      throw std::bad_alloc();
+    }
+    matrix = new T[r * c];
     row = r;
     col = c;
-    if (r == 0 && c == 0) {
-      matrix = 0;
-    } else {
-      matrix = new T[r * c];
-    }
   }
 
   bool isEmpty() { return (col == 0) && (row == 0); }
