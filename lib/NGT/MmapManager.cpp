@@ -66,7 +66,9 @@ bool MmapManager::init(const std::string &filePath, size_t size, const init_opti
     }
 
     int32_t fd = _impl->formatFile(controlFile, MMAP_CNTL_FILE_SIZE);
-    assert(fd >= 0);
+    if (fd < 0) {
+      throw MmapManagerException(controlFile + " : failed to create control file");
+    }
 
     errno        = 0;
     char *cntl_p = (char *)mmap(NULL, MMAP_CNTL_FILE_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
