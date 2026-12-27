@@ -417,7 +417,7 @@ class PrimitiveComparator {
         __m512i mi8b = _mm512_loadu_si512(reinterpret_cast<const __m512i *>(i8b));
         __mmask64 m  = _mm512_cmplt_epi8_mask(mi8a, mi8b);
         __m512i x =
-            _mm512_add_epi8(_mm512_maskz_subs_epi8(m, mi8b, mi8a), _mm512_maskz_sub_epi8(~m, mi8a, mi8b));
+            _mm512_add_epi8(_mm512_maskz_sub_epi8(m, mi8b, mi8a), _mm512_maskz_sub_epi8(~m, mi8a, mi8b));
         __m512i xi16 = _mm512_cvtepu8_epi16(_mm512_extracti32x8_epi32(x, 0));
         sum512       = _mm512_add_epi32(sum512, _mm512_madd_epi16(xi16, xi16));
         xi16         = _mm512_cvtepu8_epi16(_mm512_extracti32x8_epi32(x, 1));

@@ -42,9 +42,8 @@ double NGT::PrimitiveComparator::compareL2(const qint4 *a, const qint4 *b, size_
     __m512i hilo      = _mm512_or_si512(lo, hi);
     __m512i bobj      = _mm512_shuffle_epi8(lookupTable512, hilo);
     __m512i aobj      = _mm512_loadu_si512((__m512i const *)s8a);
-    __mmask64 m       = _mm512_cmplt_epu8_mask(aobj, bobj);
-    __m512i x =
-        _mm512_add_epi8(_mm512_maskz_subs_epu8(m, bobj, aobj), _mm512_maskz_subs_epu8(~m, aobj, bobj));
+    __mmask64 m       = _mm512_cmplt_epi8_mask(aobj, bobj);
+    __m512i x = _mm512_add_epi8(_mm512_maskz_sub_epi8(m, bobj, aobj), _mm512_maskz_sub_epi8(~m, aobj, bobj));
     __m512i xi16 = _mm512_cvtepu8_epi16(_mm512_extracti32x8_epi32(x, 0));
     sum512       = _mm512_add_epi32(sum512, _mm512_madd_epi16(xi16, xi16));
     xi16         = _mm512_cvtepu8_epi16(_mm512_extracti32x8_epi32(x, 1));
@@ -67,9 +66,8 @@ double NGT::PrimitiveComparator::compareL2(const qint4 *a, const qint4 *b, size_
     __m256i hilo      = _mm256_or_si256(lo, hi);
     __m256i bobj      = _mm256_shuffle_epi8(lookupTable256, hilo);
     __m256i aobj      = _mm256_loadu_si256((__m256i const *)s8a);
-    __mmask32 m       = _mm256_cmplt_epu8_mask(aobj, bobj);
-    __m256i x =
-        _mm256_add_epi8(_mm256_maskz_subs_epu8(m, bobj, aobj), _mm256_maskz_subs_epu8(~m, aobj, bobj));
+    __mmask32 m       = _mm256_cmplt_epi8_mask(aobj, bobj);
+    __m256i x = _mm256_add_epi8(_mm256_maskz_sub_epi8(m, bobj, aobj), _mm256_maskz_sub_epi8(~m, aobj, bobj));
     __m256i xi16 = _mm256_cvtepu8_epi16(_mm256_extracti32x4_epi32(x, 0));
     sum256       = _mm256_add_epi32(sum256, _mm256_madd_epi16(xi16, xi16));
     xi16         = _mm256_cvtepu8_epi16(_mm256_extracti32x4_epi32(x, 1));
@@ -89,14 +87,14 @@ double NGT::PrimitiveComparator::compareL2(const qint4 *a, const qint4 *b, size_
     __m256i hi        = _mm256_slli_epi16(_mm256_and_si256(packedobj, mask256xF0), 4);
     __m256i hilo      = _mm256_or_si256(lo, hi);
     __m256i bobj      = _mm256_shuffle_epi8(lookupTable256, hilo);
-    __m256i bobjhi    = _mm256_cvtepu8_epi16(_mm256_extracti128_si256(bobj, 0));
-    __m256i aobj      = _mm256_cvtepu8_epi16(_mm_loadu_si128((__m128i const *)s8a));
-    __m256i xi16      = _mm256_subs_epi16(aobj, bobjhi);
+    __m256i bobjhi    = _mm256_cvtepi8_epi16(_mm256_extracti128_si256(bobj, 0));
+    __m256i aobj      = _mm256_cvtepi8_epi16(_mm_loadu_si128((__m128i const *)s8a));
+    __m256i xi16      = _mm256_sub_epi16(aobj, bobjhi);
     sum256            = _mm256_add_epi32(sum256, _mm256_madd_epi16(xi16, xi16));
     s8a += 16;
-    __m256i bobjlo = _mm256_cvtepu8_epi16(_mm256_extracti128_si256(bobj, 1));
-    aobj           = _mm256_cvtepu8_epi16(_mm_loadu_si128((__m128i const *)s8a));
-    xi16           = _mm256_subs_epi16(aobj, bobjlo);
+    __m256i bobjlo = _mm256_cvtepi8_epi16(_mm256_extracti128_si256(bobj, 1));
+    aobj           = _mm256_cvtepi8_epi16(_mm_loadu_si128((__m128i const *)s8a));
+    xi16           = _mm256_sub_epi16(aobj, bobjlo);
     sum256         = _mm256_add_epi32(sum256, _mm256_madd_epi16(xi16, xi16));
     s8a += 16;
     u8b += 16;
