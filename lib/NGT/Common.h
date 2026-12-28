@@ -1084,18 +1084,26 @@ class CompactString {
 
   CompactString &operator=(const std::string &v) { return *this = v.c_str(); }
 
-  CompactString &operator=(const CompactString &v) { return *this = v.vector; }
+  CompactString &operator=(const CompactString &v) {
+    if (this == &v) {
+      return *this;
+    }
+    return *this = v.vector;
+  }
 
   CompactString &operator=(const char *str) {
+    if (str == vector) {
+      return *this;
+    }
     if (str == 0 || strlen(str) == 0) {
       clear();
       return *this;
     }
-    if (size() != strlen(str)) {
-      clear();
-      vector = new char[strlen(str) + 1];
-    }
-    strcpy(vector, str);
+    size_t len = strlen(str);
+    char *newVec = new char[len + 1];
+    memcpy(newVec, str, len + 1);
+    delete[] vector;
+    vector = newVec;
     return *this;
   }
 
